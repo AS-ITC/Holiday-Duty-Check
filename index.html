@@ -717,8 +717,8 @@ th{color:var(--ink-500);font-weight:600;position:sticky;top:0;background:var(--c
         <label>รายละเอียดเพิ่มเติม / ข้อเสนอแนะ (ไม่บังคับ)</label>
         <textarea id="txtDescription" placeholder="ระบุรายละเอียด เช่น คำชม ข้อเสนอแนะ หรือสิ่งที่อยากแจ้งเพิ่มเติม..."></textarea>
       </div>
-      <div class="field">
-        <label>แนบรูปภาพ (ไม่บังคับ — ถ่ายได้ทั้งปกติและพบปัญหา)</label>
+      <div class="field" id="sharedPhotoField">
+        <label>แนบรูปภาพ (ไม่บังคับ)</label>
         <label for="filePhotos" class="photo-capture-btn">
           <span class="photo-capture-icon">📷</span>
           <span class="photo-capture-text">แตะเพื่อถ่ายภาพ หรือเลือกรูปภาพ</span>
@@ -1939,6 +1939,7 @@ function startMasterDataCloudSync(){
     DBX.areas = Array.isArray(data.areas) ? data.areas : [];
     DBX.zoneGroups = Array.isArray(data.zoneGroups) ? data.zoneGroups : [];
     DBX.issueTypes = (Array.isArray(data.issueTypes) && data.issueTypes.length) ? data.issueTypes.slice() : DEFAULT_ISSUE_TYPES.slice();
+    { const w = withRequiredIssueTypes(DBX.issueTypes); DBX.issueTypes = w.list; if(w.added) setTimeout(() => { try{ pushMasterDataAfterEdit(); }catch(e){} }, 1500); }
     DBX.orgList = Array.isArray(data.orgList) ? data.orgList.slice() : [];
     idbPutMasterDataCache({ members: DBX.members, areas: DBX.areas, zoneGroups: DBX.zoneGroups, issueTypes: DBX.issueTypes, orgList: DBX.orgList });
     renderStartScreen(); renderMemberSettings(); renderAreaSettings();
@@ -2105,6 +2106,7 @@ async function loadMaster(){
     DBX.zoneGroups = Array.isArray(data.zoneGroups) ? data.zoneGroups : [];
     // issueTypes — ถ้าไม่มีในข้อมูลที่โหลดมา ใช้ค่าเริ่มต้นไปก่อน
     DBX.issueTypes = (Array.isArray(data.issueTypes) && data.issueTypes.length) ? data.issueTypes.slice() : DEFAULT_ISSUE_TYPES.slice();
+    { const w = withRequiredIssueTypes(DBX.issueTypes); DBX.issueTypes = w.list; if(w.added) setTimeout(() => { try{ pushMasterDataAfterEdit(); }catch(e){} }, 1500); }
     // orgList (ฝ่าย/แผนกทั้งบริษัท) — ใช้เป็น dropdown ในฟอร์ม "เบิกของสโตร์"/"ขนย้ายเครื่องจักร"
     // เท่านั้น ไม่เกี่ยวกับ department ของผู้ตรวจข้างบน (คนละรายการกันโดยตั้งใจ)
     DBX.orgList = Array.isArray(data.orgList) ? data.orgList.slice() : [];
@@ -2440,21 +2442,35 @@ function renumberIssueRows(){
   const rows = document.querySelectorAll('#issueRows .issue-row');
   rows.forEach((row, i) => { row.querySelector('.ir-no').textContent = 'ประเด็นที่ ' + (i + 1); row.querySelector('.ir-rm').classList.toggle('hidden', rows.length < 2); });
 }
-function addIssueRow(type, detail){
+function renderIssueRowPhotos(row){
+  const wrap = row.querySelector('.ir-attach');
+  wrap.innerHTML = row._photos.map((f, i) => {
+    const url = (typeof f === 'string') ? f : URL.createObjectURL(f);
+    return `<div class="attach-thumb"><img src="${url}"><button type="button" class="rm" data-i="${i}">✕</button></div>`;
+  }).join('');
+  wrap.querySelectorAll('.rm').forEach(b => { b.onclick = () => { row._photos.splice(Number(b.dataset.i), 1); renderIssueRowPhotos(row); }; });
+}
+function addIssueRow(type, detail, photos){
   const row = document.createElement('div'); row.className = 'issue-row';
   row.innerHTML = `<div class="issue-row-head"><span class="ir-no"></span><button type="button" class="ir-rm" title="ลบประเด็นนี้">✕</button></div>
     <select class="ir-type">${issueTypeOptionsHtml(type)}</select>
-    <input type="text" class="ir-detail" placeholder="รายละเอียดของประเด็นนี้ (ไม่บังคับ)">`;
+    <input type="text" class="ir-detail" placeholder="รายละเอียดของประเด็นนี้ (ไม่บังคับ)">
+    <label class="photo-capture-btn" style="margin-top:8px"><span class="photo-capture-icon">📷</span><span class="photo-capture-text">ถ่ายภาพ / เลือกรูปของประเด็นนี้</span>
+      <input type="file" class="ir-file visually-hidden" accept="image/*" capture="environment" multiple></label>
+    <div class="attach-list ir-attach"></div>`;
   row.querySelector('.ir-detail').value = detail || '';
+  row._photos = (photos || []).slice();
+  row.querySelector('.ir-file').addEventListener('change', e => { row._photos = row._photos.concat(Array.from(e.target.files || [])); e.target.value = ''; renderIssueRowPhotos(row); });
+  renderIssueRowPhotos(row);
   row.querySelector('.ir-rm').onclick = () => { row.remove(); renumberIssueRows(); };
   document.getElementById('issueRows').appendChild(row); renumberIssueRows();
 }
 function resetIssueRows(issues){
   document.getElementById('issueRows').innerHTML = '';
-  (issues && issues.length ? issues : [{ issueType: '', detail: '' }]).forEach(i => addIssueRow(i.issueType, i.detail));
+  (issues && issues.length ? issues : [{ issueType: '', detail: '' }]).forEach(i => addIssueRow(i.issueType, i.detail, i.photos));
 }
 function collectIssues(){
-  return Array.from(document.querySelectorAll('#issueRows .issue-row')).map(row => ({ issueType: row.querySelector('.ir-type').value, detail: row.querySelector('.ir-detail').value.trim() })).filter(i => i.issueType);
+  return Array.from(document.querySelectorAll('#issueRows .issue-row')).map(row => ({ issueType: row.querySelector('.ir-type').value, detail: row.querySelector('.ir-detail').value.trim(), rawPhotos: row._photos || [] })).filter(i => i.issueType);
 }
 function syncDeptField(){
   const isStaff = currentPillValue('pillWorker') === 'พนักงานทำงาน';
@@ -2467,14 +2483,17 @@ function openInspectionForm(loc, zone, recordId){
   const rec = recordId ? DBX.records.find(r => r.id === recordId) : null;
   // รูปเดิม (string data URL) ผสมกับรูปใหม่ที่จะเพิ่ม (File) อยู่ใน array เดียวกันได้ —
   // แยกชนิดกันตอนบันทึกจริงใน submitInspectionForm()
-  state.pendingPhotos = (rec && rec.photos) ? rec.photos.slice() : [];
+  state.pendingPhotos = (rec && rec.photos && rec.isNormal !== 'พบสิ่งผิดปกติ') ? rec.photos.slice() : [];
 
   document.getElementById('formTitle').textContent = rec ? `${loc} : ${zone} (แก้ไข)` : `${loc} : ${zone}`;
   document.getElementById('pillStatus').querySelectorAll('.pill').forEach(p => p.classList.toggle('selected', !!rec && p.dataset.value === rec.isNormal));
   document.getElementById('pillWorker').querySelectorAll('.pill').forEach(p => p.classList.toggle('selected', !!rec && p.dataset.value === rec.worker));
   const isIssue = !!rec && rec.isNormal === 'พบสิ่งผิดปกติ';
   document.getElementById('issueFields').classList.toggle('hidden', !isIssue);
-  resetIssueRows(rec ? ((rec.issues && rec.issues.length) ? rec.issues : (rec.issueType ? [{ issueType: rec.issueType, detail: '' }] : [])) : []);
+  document.getElementById('sharedPhotoField').classList.toggle('hidden', isIssue);
+  { let iss = rec ? ((rec.issues && rec.issues.length) ? rec.issues.map(x => ({ ...x })) : (rec.issueType ? [{ issueType: rec.issueType, detail: '' }] : [])) : [];
+    if(rec && isIssue && rec.photos && rec.photos.length && iss.length && !iss.some(x => x.photos && x.photos.length)) iss[0].photos = rec.photos.slice();
+    resetIssueRows(iss); }
   const dp = ['EN','PD','WH'].includes(rec && rec.dept) ? rec.dept : ((rec && rec.dept) ? 'อื่นๆ' : '');
   document.getElementById('pillDept').querySelectorAll('.pill').forEach(p => p.classList.toggle('selected', p.dataset.value === dp));
   document.getElementById('txtDeptOther').value = (rec && rec.dept && dp === 'อื่นๆ') ? rec.dept : '';
@@ -2545,16 +2564,22 @@ async function submitInspectionForm(){
   btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
   try{
     const photos = [];
-    if(state.pendingPhotos.length){
-      progress.classList.remove('hidden');
-      for(let i=0;i<state.pendingPhotos.length;i++){
-        const p = state.pendingPhotos[i];
-        if(typeof p === 'string'){ photos.push(p); continue; } // รูปเดิม ไม่ต้องบีบอัดซ้ำ
-        progress.textContent = `กำลังบีบอัดรูป ${i+1}/${state.pendingPhotos.length}...`;
-        photos.push(await compressImage(p));
+    const totalPh = isIssue ? issues.reduce((n, i) => n + i.rawPhotos.length, 0) : state.pendingPhotos.length; let donePh = 0;
+    const packList = async (list) => {
+      const out = [];
+      for(const p of list){
+        if(typeof p === 'string'){ out.push(p); continue; } // รูปเดิม ไม่ต้องบีบอัดซ้ำ
+        progress.classList.remove('hidden'); progress.textContent = `กำลังบีบอัดรูป ${++donePh}/${totalPh}...`;
+        out.push(await compressImage(p));
       }
-      progress.classList.add('hidden');
+      return out;
+    };
+    if(isIssue){
+      for(const i of issues){ i.photos = await packList(i.rawPhotos); delete i.rawPhotos; photos.push(...i.photos); }
+    }else{
+      photos.push(...await packList(state.pendingPhotos));
     }
+    progress.classList.add('hidden');
     const existing = state.editRecordId ? DBX.records.find(r => r.id === state.editRecordId) : null;
     const record = {
       id: state.editRecordId || uid(),
@@ -3315,7 +3340,7 @@ async function generateReportPdf(){
         x += c.w;
       });
       y += rh; stroke(C.line); doc.line(mx, y, mx + cw, y);
-      if(tr.photos && tr.photos.length) await drawPhotos(tr.photos, tr.issue);
+      if(tr.photos && tr.photos.length) await drawPhotos(tr.photos, tr.issue, tr.photoCaps);
     }
   }
   // รูปแนบ: ภาพใหญ่ใต้แถวนั้น — 1 รูป=ใหญ่เดี่ยว, 2=คู่, 3=สามภาพแถวเดียว, 4=2x2, 5-6=3 คอลัมน์, มากกว่านั้น 3 คอลัมน์ต่อไป
@@ -3324,7 +3349,7 @@ async function generateReportPdf(){
     const cellW = cols === 1 ? 100 : (inner - gap * (cols - 1)) / cols, cellH = cellW * 0.75;
     return { cols, gap, cellW, cellH, rowH: cellH + 7 };
   }
-  async function drawPhotos(photos, issue){
+  async function drawPhotos(photos, issue, caps){
     const L = await photoLayout(photos.length);
     for(let i = 0; i < photos.length; i += L.cols){
       ensure(L.rowH);
@@ -3335,7 +3360,7 @@ async function generateReportPdf(){
         const dw = w * sc, dh = h * sc;
         try{ doc.addImage(photos[i + k], 'JPEG', x + (L.cellW - dw)/2, y + 1.5 + (L.cellH - dh)/2, dw, dh); }catch(e){ console.error(e); }
         stroke(C.line); doc.rect(x, y + 1.5, L.cellW, L.cellH);
-        T('รูปที่ ' + (i + k + 1), x, y + L.cellH + 2.2, { size:7, color:C.mut });
+        T(caps && caps[i + k] ? caps[i + k] : 'รูปที่ ' + (i + k + 1), x, y + L.cellH + 2.2, { size:7, color:C.mut });
       }
       y += L.rowH;
       stroke(C.line); doc.line(mx, y, mx + cw, y);
@@ -3396,6 +3421,7 @@ async function generateReportPdf(){
     const used = cols.reduce((a, c) => a + c.w, 0); cols.push({label:'ประเภทปัญหา / รายละเอียด / ข้อเสนอแนะ', w: cw - used - 0, issueCol:true});
     const trs = rs.map((r, i) => {
       const isI = r.isNormal === 'พบสิ่งผิดปกติ', cells = [String(i + 1), r.zone, '', ...(showDate ? [toThaiDate(r.checkDate)] : []), ...(showInsp ? [r.inspector || ''] : []), [r.worker || '', deptLabel(r)].filter(Boolean).join('\n'), [issueText(r), r.description || ''].filter(Boolean).join('\n')];
+      if(isI && (r.issues || []).some(x => x.photos && x.photos.length)){ const ph = [], caps = []; r.issues.forEach((x, k) => (x.photos || []).forEach((p, j) => { ph.push(p); caps.push(`ประเด็น ${k + 1} · รูปที่ ${j + 1}`); })); return { cells, boldCol:1, issue:isI, statusText:'พบสิ่งผิดปกติ', photos:ph, photoCaps:caps }; }
       return { cells, boldCol:1, issue:isI, statusText:isI ? 'พบสิ่งผิดปกติ' : 'ปกติ', photos:r.photos || [] };
     });
     if(rs.length) await keepBlock(11 + 2, cols, trs);
@@ -3617,15 +3643,15 @@ function addArea(){
 
 /* ---- ประเภทปัญหา (Issue Types) ---- */
 // เติม dropdown "ประเภทปัญหา" ในฟอร์มตรวจ จาก DBX.issueTypes (คงค่าที่เลือกไว้เดิมถ้ายังมีอยู่)
+// หมวดปัญหาใหม่ที่ต้องมีเสมอ — เติมให้ทุกครั้งที่โหลดรายการจากฐานข้อมูล/แคช (แทรกก่อน "อื่นๆ")
+const REQUIRED_ISSUE_TYPES = ['ความปลอดภัย / PPE', 'ผู้รับเหมา / ซ่อมบำรุง / ขนย้ายเครื่องจักร'];
+function withRequiredIssueTypes(list){
+  const extra = REQUIRED_ISSUE_TYPES.filter(t => !list.includes(t));
+  if(!extra.length) return { list, added:false };
+  const out = list.slice(); const k = out.indexOf('อื่นๆ'); out.splice(k < 0 ? out.length : k, 0, ...extra);
+  return { list: out, added:true };
+}
 function renderIssueTypeOptions(){
-  // เพิ่มหมวดใหม่ที่ขอเพิ่ม (ครั้งเดียวต่อเครื่อง) แล้วซิงค์ขึ้นฐานข้อมูลกลาง
-  try{
-    if(DBX.issueTypes.length && !localStorage.getItem('issueTypesAdded29')){
-      const extra = ['ความปลอดภัย / PPE', 'ผู้รับเหมา / ซ่อมบำรุง / ขนย้ายเครื่องจักร'].filter(t => !DBX.issueTypes.includes(t));
-      localStorage.setItem('issueTypesAdded29', '1');
-      if(extra.length){ const k = DBX.issueTypes.indexOf('อื่นๆ'); DBX.issueTypes.splice(k < 0 ? DBX.issueTypes.length : k, 0, ...extra); pushMasterDataAfterEdit(); }
-    }
-  }catch(e){}
   // อัปเดตตัวเลือกในแถวประเด็นที่เปิดค้างอยู่ (คงค่าที่เลือกไว้)
   document.querySelectorAll('#issueRows .ir-type').forEach(sel => { const prev = sel.value; sel.innerHTML = issueTypeOptionsHtml(prev); });
 }
@@ -3784,6 +3810,7 @@ function wireEvents(){
       p.classList.add('selected');
       const on = p.dataset.value === 'พบสิ่งผิดปกติ';
       document.getElementById('issueFields').classList.toggle('hidden', !on);
+      document.getElementById('sharedPhotoField').classList.toggle('hidden', on);
       if(on && !document.querySelector('#issueRows .issue-row')) resetIssueRows([]);
     });
   });
