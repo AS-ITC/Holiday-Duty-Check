@@ -130,6 +130,10 @@ body::after{ /* grain บาง ๆ ทับทั้งหน้า ให้�
 button{font-family:inherit;cursor:pointer;color:inherit;}
 input,select,textarea{font-family:inherit;}
 .hidden{display:none !important;}
+.issue-row{border:1px solid var(--line2,#d5e2e6);border-radius:12px;padding:10px;margin-bottom:8px;background:rgba(127,160,170,.08);}
+.issue-row-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:600;font-size:.9em;}
+.issue-row .ir-rm{border:0;background:transparent;color:#c0392b;font-size:1.1em;cursor:pointer;padding:2px 8px;}
+.issue-row input.ir-detail{margin-top:6px;}
 #app{max-width:1360px;margin:0 auto;padding:0 clamp(14px,3vw,40px);}
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
 
@@ -692,10 +696,21 @@ th{color:var(--ink-500);font-weight:600;position:sticky;top:0;background:var(--c
           <button type="button" class="pill" data-value="พนักงานทำงาน">พนักงานทำงาน</button>
         </div>
       </div>
+      <div class="field hidden" id="deptField">
+        <label>ฝ่ายผู้รับผิดชอบ ณ จุดตรวจนี้</label>
+        <div class="pill-group" id="pillDept">
+          <button type="button" class="pill" data-value="EN">EN</button>
+          <button type="button" class="pill" data-value="PD">PD</button>
+          <button type="button" class="pill" data-value="WH">WH</button>
+          <button type="button" class="pill" data-value="อื่นๆ">อื่นๆ</button>
+        </div>
+        <input type="text" id="txtDeptOther" class="hidden" placeholder="พิมพ์ชื่อฝ่าย" style="margin-top:8px">
+      </div>
       <div id="issueFields" class="hidden">
         <div class="field">
-          <label>ประเภทปัญหา</label>
-          <select id="ddIssueType"></select>
+          <label>ประเด็นที่พบ (เพิ่มได้หลายประเด็นในจุดเดียว)</label>
+          <div id="issueRows"></div>
+          <button type="button" class="btn secondary" id="btnAddIssueRow" style="margin-top:8px">+ เพิ่มประเด็น</button>
         </div>
       </div>
       <div class="field">
@@ -2388,7 +2403,7 @@ function renderZonesBody(){
     // ไม่ดึงผลตรวจของวันอื่นมาแสดงเด็ดขาด — ไม่มีบันทึกของวันที่นั้น = "รอตรวจ"
     const rec = myInspectionsOnDate(state.date).find(r => r.location === loc && r.zone === z.zone);
     const isIssue = !!rec && rec.isNormal === 'พบสิ่งผิดปกติ';
-    const issueLine = isIssue ? `<span class="zone-issue">⚠️ ${escapeHtml(rec.issueType || 'พบสิ่งผิดปกติ')}${rec.description ? ' — ' + escapeHtml(rec.description) : ''}</span>`
+    const issueLine = isIssue ? `<span class="zone-issue">⚠️ ${escapeHtml(issueText(rec).replace(/\n/g, ' · ') || 'พบสิ่งผิดปกติ')}${rec.description ? ' — ' + escapeHtml(rec.description) : ''}</span>`
       : (rec && rec.description ? `<span class="zone-note">💬 ${escapeHtml(rec.description)}</span>` : '');
     return `<div class="zone-row${isIssue ? ' has-issue' : ''}">
       <div class="zone-main"><span class="zone-name">${escapeHtml(z.zone)}</span>${issueLine}</div>
@@ -2408,6 +2423,44 @@ function renderZonesBody(){
    ====================================================================== */
 // เปิดฟอร์มตรวจสำหรับจุด (loc, zone) ที่เลือก — recordId ว่าง = ตรวจจุดใหม่ (ฟอร์มว่างเปล่า),
 // มีค่า = แก้ไขผลตรวจเดิม (ดึงผลการตรวจ/ประเภทปัญหา/รายละเอียด/รูปที่เคยแนบไว้มาเติมให้ครบ)
+// ข้อความประเด็นปัญหาของ record (รองรับหลายประเด็น + record เก่าที่มี issueType เดียว)
+function issueText(r){
+  const is = (r.issues || []).filter(i => i && i.issueType);
+  if(!is.length) return r.issueType || '';
+  if(is.length === 1) return is[0].issueType + (is[0].detail ? ' — ' + is[0].detail : '');
+  return is.map((i, k) => `${k + 1}. ${i.issueType}${i.detail ? ' — ' + i.detail : ''}`).join('\n');
+}
+function deptLabel(r){ return r.dept ? 'ฝ่าย ' + r.dept : ''; }
+// ---- ฟอร์ม: แถวประเด็นหลายรายการ ----
+function issueTypeOptionsHtml(sel){
+  const list = DBX.issueTypes.slice(); if(sel && !list.includes(sel)) list.push(sel);
+  return list.map(t => `<option value="${escapeHtml(t)}"${t === sel ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('');
+}
+function renumberIssueRows(){
+  const rows = document.querySelectorAll('#issueRows .issue-row');
+  rows.forEach((row, i) => { row.querySelector('.ir-no').textContent = 'ประเด็นที่ ' + (i + 1); row.querySelector('.ir-rm').classList.toggle('hidden', rows.length < 2); });
+}
+function addIssueRow(type, detail){
+  const row = document.createElement('div'); row.className = 'issue-row';
+  row.innerHTML = `<div class="issue-row-head"><span class="ir-no"></span><button type="button" class="ir-rm" title="ลบประเด็นนี้">✕</button></div>
+    <select class="ir-type">${issueTypeOptionsHtml(type)}</select>
+    <input type="text" class="ir-detail" placeholder="รายละเอียดของประเด็นนี้ (ไม่บังคับ)">`;
+  row.querySelector('.ir-detail').value = detail || '';
+  row.querySelector('.ir-rm').onclick = () => { row.remove(); renumberIssueRows(); };
+  document.getElementById('issueRows').appendChild(row); renumberIssueRows();
+}
+function resetIssueRows(issues){
+  document.getElementById('issueRows').innerHTML = '';
+  (issues && issues.length ? issues : [{ issueType: '', detail: '' }]).forEach(i => addIssueRow(i.issueType, i.detail));
+}
+function collectIssues(){
+  return Array.from(document.querySelectorAll('#issueRows .issue-row')).map(row => ({ issueType: row.querySelector('.ir-type').value, detail: row.querySelector('.ir-detail').value.trim() })).filter(i => i.issueType);
+}
+function syncDeptField(){
+  const isStaff = currentPillValue('pillWorker') === 'พนักงานทำงาน';
+  document.getElementById('deptField').classList.toggle('hidden', !isStaff);
+  document.getElementById('txtDeptOther').classList.toggle('hidden', !isStaff || currentPillValue('pillDept') !== 'อื่นๆ');
+}
 function openInspectionForm(loc, zone, recordId){
   state.selectedZone = zone;
   state.editRecordId = recordId || null;
@@ -2421,8 +2474,11 @@ function openInspectionForm(loc, zone, recordId){
   document.getElementById('pillWorker').querySelectorAll('.pill').forEach(p => p.classList.toggle('selected', !!rec && p.dataset.value === rec.worker));
   const isIssue = !!rec && rec.isNormal === 'พบสิ่งผิดปกติ';
   document.getElementById('issueFields').classList.toggle('hidden', !isIssue);
-  document.getElementById('ddIssueType').value = (rec && rec.issueType) || '';
-  if(document.getElementById('ddIssueType').selectedIndex < 0) document.getElementById('ddIssueType').selectedIndex = 0;
+  resetIssueRows(rec ? ((rec.issues && rec.issues.length) ? rec.issues : (rec.issueType ? [{ issueType: rec.issueType, detail: '' }] : [])) : []);
+  const dp = ['EN','PD','WH'].includes(rec && rec.dept) ? rec.dept : ((rec && rec.dept) ? 'อื่นๆ' : '');
+  document.getElementById('pillDept').querySelectorAll('.pill').forEach(p => p.classList.toggle('selected', p.dataset.value === dp));
+  document.getElementById('txtDeptOther').value = (rec && rec.dept && dp === 'อื่นๆ') ? rec.dept : '';
+  syncDeptField();
   document.getElementById('txtDescription').value = (rec && rec.description) || '';
   document.getElementById('filePhotos').value = '';
   renderAttachPreview();
@@ -2477,7 +2533,10 @@ async function submitInspectionForm(){
   const worker = currentPillValue('pillWorker');
   if(!status){ showToast('กรุณาเลือกผลการตรวจก่อนกดบันทึก', 'error'); return; }
   const isIssue = status === 'พบสิ่งผิดปกติ';
-  const issueType = isIssue ? document.getElementById('ddIssueType').value : '';
+  const issues = isIssue ? collectIssues() : [];
+  const issueType = issues.map(i => i.issueType).join(', ');
+  let dept = '';
+  if(worker === 'พนักงานทำงาน'){ const dv = currentPillValue('pillDept'); dept = dv === 'อื่นๆ' ? (document.getElementById('txtDeptOther').value.trim() || 'อื่นๆ') : dv; }
   const description = document.getElementById('txtDescription').value.trim();
 
   const btn = document.getElementById('btnSaveForm');
@@ -2506,7 +2565,9 @@ async function submitInspectionForm(){
       zone: state.selectedZone,
       isNormal: status,
       worker,
+      dept,
       issueType,
+      issues,
       description,
       photos,
       createdAt: existing ? (existing.createdAt || new Date().toISOString()) : new Date().toISOString(),
@@ -2859,7 +2920,7 @@ function typeLabel(r){
 function historyRowView(r){
   const type = r.recordType || 'inspection';
   if(type === 'inspection'){
-    return { location: r.location, zone: r.zone, issueType: r.issueType, description: r.description, worker: r.worker };
+    return { location: r.location, zone: r.zone, issueType: issueText(r), description: r.description, worker: r.worker, dept: r.dept || '' };
   }
   if(type === 'store'){
     return {
@@ -2905,7 +2966,7 @@ function renderHistoryTable(){
       <td>${escapeHtml(typeLabel(r))}</td>
       <td>${toThaiDate(r.checkDate)}</td><td>${escapeHtml(r.inspector)}</td>
       <td>${escapeHtml(view.location)}</td><td>${escapeHtml(view.zone)}</td><td>${badge}</td>
-      <td>${escapeHtml(view.issueType)}</td><td>${escapeHtml(view.description)}</td><td>${escapeHtml(view.worker)}</td>
+      <td>${escapeHtml(view.issueType).replace(/\n/g, '<br>')}</td><td>${escapeHtml(view.description)}</td><td>${escapeHtml(view.worker)}${view.dept ? '<br><small>ฝ่าย ' + escapeHtml(view.dept) + '</small>' : ''}</td>
       <td>${photoCount ? `<button class="link-btn" data-view="${r.id}">${photoCount} รูป</button>` : '-'}</td>
       <td>${fmtCreatedAt(r)}</td>
       <td><button class="iconbtn-mini del" data-id="${r.id}" title="ลบรายการนี้">🗑</button></td>
@@ -2946,7 +3007,7 @@ async function generateHistoryExcel(rows){
   // "ประเภท" คอลัมน์ใหม่ (ตรวจพื้นที่/เบิกของสโตร์/ขนย้ายเครื่องจักร) ส่วนคอลัมน์ที่เหลือใช้
   // historyRowView() แมปฟิลด์ของ store/machine ลงคอลัมน์เดิมเหมือนกับตารางในแอป (ดูคอมเมนต์
   // ของ historyRowView ด้านบน) เพื่อไม่ต้องเพิ่มคอลัมน์ใหม่อีกชุดใหญ่ในไฟล์ Excel
-  const textHeaders = ['ประเภท','วันที่','ผู้ตรวจ','พื้นที่','โซน','สถานะ','ประเภทปัญหา','รายละเอียด','ผู้ปฏิบัติงาน','บันทึกเมื่อ'];
+  const textHeaders = ['ประเภท','วันที่','ผู้ตรวจ','ZONE','Location','สถานะ','ประเภทปัญหา','รายละเอียด','ผู้ปฏิบัติงาน','ฝ่ายผู้รับผิดชอบ','บันทึกเมื่อ'];
   const photoHeaders = Array.from({ length: maxPhotos }, (_, i) => `รูปที่ ${i + 1}`);
 
   const wb = new ExcelJS.Workbook();
@@ -2979,7 +3040,7 @@ async function generateHistoryExcel(rows){
     const statusText = type === 'inspection' ? r.isNormal : '-';
     const rowObj = ws.addRow([
       typeLabel(r), toThaiDate(r.checkDate), r.inspector, view.location, view.zone,
-      statusText, view.issueType || '', view.description || '', view.worker || '', fmtCreatedAt(r),
+      statusText, view.issueType || '', view.description || '', view.worker || '', view.dept || '', fmtCreatedAt(r),
     ]);
     rowObj.alignment = { vertical: 'middle', wrapText: true };
 
@@ -3334,7 +3395,7 @@ async function generateReportPdf(){
       .concat([{label:'ผู้ปฏิบัติงาน',w:24}]);
     const used = cols.reduce((a, c) => a + c.w, 0); cols.push({label:'ประเภทปัญหา / รายละเอียด / ข้อเสนอแนะ', w: cw - used - 0, issueCol:true});
     const trs = rs.map((r, i) => {
-      const isI = r.isNormal === 'พบสิ่งผิดปกติ', cells = [String(i + 1), r.zone, '', ...(showDate ? [toThaiDate(r.checkDate)] : []), ...(showInsp ? [r.inspector || ''] : []), r.worker || '', [r.issueType ? r.issueType : '', r.description || ''].filter(Boolean).join('\n')];
+      const isI = r.isNormal === 'พบสิ่งผิดปกติ', cells = [String(i + 1), r.zone, '', ...(showDate ? [toThaiDate(r.checkDate)] : []), ...(showInsp ? [r.inspector || ''] : []), [r.worker || '', deptLabel(r)].filter(Boolean).join('\n'), [issueText(r), r.description || ''].filter(Boolean).join('\n')];
       return { cells, boldCol:1, issue:isI, statusText:isI ? 'พบสิ่งผิดปกติ' : 'ปกติ', photos:r.photos || [] };
     });
     if(rs.length) await keepBlock(11 + 2, cols, trs);
@@ -3557,10 +3618,16 @@ function addArea(){
 /* ---- ประเภทปัญหา (Issue Types) ---- */
 // เติม dropdown "ประเภทปัญหา" ในฟอร์มตรวจ จาก DBX.issueTypes (คงค่าที่เลือกไว้เดิมถ้ายังมีอยู่)
 function renderIssueTypeOptions(){
-  const sel = document.getElementById('ddIssueType');
-  const prev = sel.value;
-  sel.innerHTML = DBX.issueTypes.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
-  if(DBX.issueTypes.includes(prev)) sel.value = prev;
+  // เพิ่มหมวดใหม่ที่ขอเพิ่ม (ครั้งเดียวต่อเครื่อง) แล้วซิงค์ขึ้นฐานข้อมูลกลาง
+  try{
+    if(DBX.issueTypes.length && !localStorage.getItem('issueTypesAdded29')){
+      const extra = ['ความปลอดภัย / PPE', 'ผู้รับเหมา / ซ่อมบำรุง / ขนย้ายเครื่องจักร'].filter(t => !DBX.issueTypes.includes(t));
+      localStorage.setItem('issueTypesAdded29', '1');
+      if(extra.length){ const k = DBX.issueTypes.indexOf('อื่นๆ'); DBX.issueTypes.splice(k < 0 ? DBX.issueTypes.length : k, 0, ...extra); pushMasterDataAfterEdit(); }
+    }
+  }catch(e){}
+  // อัปเดตตัวเลือกในแถวประเด็นที่เปิดค้างอยู่ (คงค่าที่เลือกไว้)
+  document.querySelectorAll('#issueRows .ir-type').forEach(sel => { const prev = sel.value; sel.innerHTML = issueTypeOptionsHtml(prev); });
 }
 // วาดรายการประเภทปัญหาในหน้าตั้งค่า (เป็น array ของ string ล้วน ๆ ไม่มี id เหมือน
 // members/areas — ใช้ค่าตัวมันเองเป็น key ได้เลยเพราะห้ามซ้ำกันอยู่แล้ว)
@@ -3715,13 +3782,22 @@ function wireEvents(){
     p.addEventListener('click', () => {
       document.getElementById('pillStatus').querySelectorAll('.pill').forEach(x => x.classList.remove('selected'));
       p.classList.add('selected');
-      document.getElementById('issueFields').classList.toggle('hidden', p.dataset.value !== 'พบสิ่งผิดปกติ');
+      const on = p.dataset.value === 'พบสิ่งผิดปกติ';
+      document.getElementById('issueFields').classList.toggle('hidden', !on);
+      if(on && !document.querySelector('#issueRows .issue-row')) resetIssueRows([]);
+    });
+  });
+  document.getElementById('btnAddIssueRow').addEventListener('click', () => addIssueRow('', ''));
+  document.getElementById('pillDept').querySelectorAll('.pill').forEach(p => {
+    p.addEventListener('click', () => {
+      document.getElementById('pillDept').querySelectorAll('.pill').forEach(x => x.classList.remove('selected'));
+      p.classList.add('selected'); syncDeptField();
     });
   });
   document.getElementById('pillWorker').querySelectorAll('.pill').forEach(p => {
     p.addEventListener('click', () => {
       document.getElementById('pillWorker').querySelectorAll('.pill').forEach(x => x.classList.remove('selected'));
-      p.classList.add('selected');
+      p.classList.add('selected'); syncDeptField();
     });
   });
   document.getElementById('pillAccidentImpact').querySelectorAll('.pill').forEach(p => {
