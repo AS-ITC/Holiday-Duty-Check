@@ -366,6 +366,7 @@ svg#scene{display:block;width:max(100%,980px);height:auto;aspect-ratio:1200/540;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:26px 16px;border:2px dashed var(--teal-500);border-radius:var(--radius-lg);
   background:var(--sky-100);cursor:pointer;text-align:center;-webkit-tap-highlight-color:transparent;user-select:none;
 }
+.photo-pick{display:flex;gap:10px;} .photo-pick>.photo-capture-btn{flex:1;min-width:0;padding:18px 8px;}
 .photo-capture-btn:active{background:var(--sky-300);color:#00323f;} .photo-capture-icon{font-size:34px;line-height:1;} .photo-capture-text{font-size:14px;font-weight:700;color:var(--accent);}
 .autocomplete-wrap{position:relative;}
 .autocomplete-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:50;background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-lg);max-height:240px;overflow-y:auto;}
@@ -719,11 +720,12 @@ th{color:var(--ink-500);font-weight:600;position:sticky;top:0;background:var(--c
       </div>
       <div class="field" id="sharedPhotoField">
         <label>แนบรูปภาพ (ไม่บังคับ)</label>
-        <label for="filePhotos" class="photo-capture-btn">
-          <span class="photo-capture-icon">📷</span>
-          <span class="photo-capture-text">แตะเพื่อถ่ายภาพ หรือเลือกรูปภาพ</span>
-        </label>
+        <div class="photo-pick">
+          <label for="filePhotos" class="photo-capture-btn"><span class="photo-capture-icon">📷</span><span class="photo-capture-text">ถ่ายภาพ</span></label>
+          <label for="filePhotosGallery" class="photo-capture-btn"><span class="photo-capture-icon">🖼️</span><span class="photo-capture-text">เลือกจากคลังภาพ</span></label>
+        </div>
         <input type="file" id="filePhotos" accept="image/*" capture="environment" multiple class="visually-hidden">
+        <input type="file" id="filePhotosGallery" accept="image/*" multiple class="visually-hidden">
         <div class="attach-list" id="attachList"></div>
       </div>
       <div class="upload-progress hidden" id="uploadProgress"></div>
@@ -851,11 +853,12 @@ th{color:var(--ink-500);font-weight:600;position:sticky;top:0;background:var(--c
 
         <div class="field">
           <label>แนบรูปภาพ (จะบีบอัดให้อัตโนมัติก่อนบันทึก)</label>
-          <label for="fileEventPhotos" class="photo-capture-btn">
-            <span class="photo-capture-icon">📷</span>
-            <span class="photo-capture-text">แตะเพื่อถ่ายภาพ หรือเลือกรูปภาพ</span>
-          </label>
+          <div class="photo-pick">
+            <label for="fileEventPhotos" class="photo-capture-btn"><span class="photo-capture-icon">📷</span><span class="photo-capture-text">ถ่ายภาพ</span></label>
+            <label for="fileEventPhotosGallery" class="photo-capture-btn"><span class="photo-capture-icon">🖼️</span><span class="photo-capture-text">เลือกจากคลังภาพ</span></label>
+          </div>
           <input type="file" id="fileEventPhotos" accept="image/*" capture="environment" multiple class="visually-hidden">
+          <input type="file" id="fileEventPhotosGallery" accept="image/*" multiple class="visually-hidden">
           <div class="attach-list" id="eventAttachList"></div>
         </div>
         <div class="upload-progress hidden" id="eventUploadProgress"></div>
@@ -2455,12 +2458,14 @@ function addIssueRow(type, detail, photos){
   row.innerHTML = `<div class="issue-row-head"><span class="ir-no"></span><button type="button" class="ir-rm" title="ลบประเด็นนี้">✕</button></div>
     <select class="ir-type">${issueTypeOptionsHtml(type)}</select>
     <input type="text" class="ir-detail" placeholder="รายละเอียดของประเด็นนี้ (ไม่บังคับ)">
-    <label class="photo-capture-btn" style="margin-top:8px"><span class="photo-capture-icon">📷</span><span class="photo-capture-text">ถ่ายภาพ / เลือกรูปของประเด็นนี้</span>
-      <input type="file" class="ir-file visually-hidden" accept="image/*" capture="environment" multiple></label>
+    <div class="photo-pick" style="margin-top:8px">
+      <label class="photo-capture-btn"><span class="photo-capture-icon">📷</span><span class="photo-capture-text">ถ่ายภาพ</span><input type="file" class="ir-file visually-hidden" accept="image/*" capture="environment" multiple></label>
+      <label class="photo-capture-btn"><span class="photo-capture-icon">🖼️</span><span class="photo-capture-text">เลือกจากคลังภาพ</span><input type="file" class="ir-file visually-hidden" accept="image/*" multiple></label>
+    </div>
     <div class="attach-list ir-attach"></div>`;
   row.querySelector('.ir-detail').value = detail || '';
   row._photos = (photos || []).slice();
-  row.querySelector('.ir-file').addEventListener('change', e => { row._photos = row._photos.concat(Array.from(e.target.files || [])); e.target.value = ''; renderIssueRowPhotos(row); });
+  row.querySelectorAll('.ir-file').forEach(inp => inp.addEventListener('change', e => { row._photos = row._photos.concat(Array.from(e.target.files || [])); e.target.value = ''; renderIssueRowPhotos(row); }));
   renderIssueRowPhotos(row);
   row.querySelector('.ir-rm').onclick = () => { row.remove(); renumberIssueRows(); };
   document.getElementById('issueRows').appendChild(row); renumberIssueRows();
@@ -3437,7 +3442,7 @@ async function generateReportPdf(){
     store: { cols:[['#',6,'center'],['วันที่',20],['ฝ่าย / แผนก',28],['ผู้ขอเบิก',24],['รายการ',36],['จำนวน',14],['สาเหตุ',28],['ผู้อนุมัติ',24]], row:r => [dt(r), [r.faction, r.orgDept].filter(Boolean).join(' - '), r.requesterName, r.itemList, r.quantity, r.reason, r.approver] },
     machine: { cols:[['#',6,'center'],['วันที่',20],['ฝ่าย / แผนก',26],['ประเภท',22],['รายละเอียด',32],['จำนวน',12],['สาเหตุ',26],['ผู้อนุมัติ / รปภ.',36]], row:r => [dt(r), [r.faction, r.orgDept].filter(Boolean).join(' - '), r.itemType, r.detail, r.quantity, r.reason, [r.approver && 'อนุมัติ: ' + r.approver, r.guardLead && 'รปภ.: ' + r.guardLead].filter(Boolean).join('\n')] },
     accident: { cols:[['#',6,'center'],['วันที่',20],['สถานที่เกิดเหตุ',28],['ผู้ประสบเหตุ',26],['หน่วยงาน',22],['รายละเอียด',38],['ผลกระทบ',20],['ผู้รับทราบ',20]], row:r => [dt(r), r.accLocation, r.accVictim, r.accUnit, r.accDetail, (r.accImpact === 'อื่นๆ' && r.accImpactOther) ? 'อื่นๆ: ' + r.accImpactOther : r.accImpact, r.accAcknowledger] },
-    contractor: { cols:[['#',6,'center'],['วันที่',20],['บริษัท',34],['ผู้ประสานงาน',28],['พื้นที่',26],['วัตถุประสงค์',52],['จำนวนคน',14]], row:r => [dt(r), r.conCompany, r.conCoordinator, r.conArea, r.conPurpose, r.conCount] },
+    contractor: { cols:[['#',6,'center'],['วันที่',20],['บริษัท',34],['ผู้ประสานงาน',28],['พื้นที่',26],['วัตถุประสงค์',46],['จำนวนคน',20]], row:r => [dt(r), r.conCompany, r.conCoordinator, r.conArea, r.conPurpose, r.conCount] },
   };
   EV.forEach((e, i) => e.i = i + 1);
   for(const e of EV){
@@ -3834,20 +3839,20 @@ function wireEvents(){
       document.getElementById('accImpactOtherField').classList.toggle('hidden', p.dataset.value !== 'อื่นๆ');
     });
   });
-  document.getElementById('filePhotos').addEventListener('change', (e) => {
+  ['filePhotos','filePhotosGallery'].forEach(id => document.getElementById(id).addEventListener('change', (e) => {
     state.pendingPhotos = state.pendingPhotos.concat(Array.from(e.target.files||[]));
-    renderAttachPreview();
-  });
+    e.target.value = ''; renderAttachPreview();
+  }));
   document.getElementById('btnSaveForm').addEventListener('click', submitInspectionForm);
 
   // ---- บันทึกเบิกของสโตร์ / ขนย้ายเครื่องจักร ----
   document.getElementById('btnAddEventLog').addEventListener('click', () => openEventLogForm());
   document.getElementById('btnEventLogBack').addEventListener('click', showEventLogListView);
   document.getElementById('ddEventFaction').addEventListener('change', (e) => { renderEventDeptOptions(e.target.value); });
-  document.getElementById('fileEventPhotos').addEventListener('change', (e) => {
+  ['fileEventPhotos','fileEventPhotosGallery'].forEach(id => document.getElementById(id).addEventListener('change', (e) => {
     state.pendingEventPhotos = state.pendingEventPhotos.concat(Array.from(e.target.files||[]));
-    renderEventAttachPreview();
-  });
+    e.target.value = ''; renderEventAttachPreview();
+  }));
   document.getElementById('btnSaveEventLog').addEventListener('click', submitEventLogForm);
 
   document.getElementById('btnHistFilter').addEventListener('click', renderHistoryTable);
