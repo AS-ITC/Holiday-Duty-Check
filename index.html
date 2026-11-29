@@ -1788,21 +1788,42 @@ async function autoReconcile(){
     await flushPendingSync();
   }catch(err){ syncErr('ตรวจสอบกับเซิร์ฟเวอร์', err); }
 }
+// รูปของแต่ละประเด็น (issues[].photos) ห้ามฝังในเอกสารหลัก — Firestore จำกัด 1MB/เอกสาร
+// รูปทั้งหมดอยู่ใน record.photos (เรียงต่อกันตามประเด็น) และถูกเก็บแยกทีละรูปใน subcollection อยู่แล้ว
+// ในเอกสารหลักเก็บแค่ "จำนวนรูปของแต่ละประเด็น" (photoN) แล้วตอนดึงกลับมาค่อยแบ่งรูปคืนให้แต่ละประเด็น
+function stripIssuePhotos(fields){
+  if(!Array.isArray(fields.issues)) return fields;
+  return { ...fields, issues: fields.issues.map(({ photos, ...x }) => ({ ...x, photoN: (photos || []).length })) };
+}
+function restoreIssuePhotos(rec){
+  if(!Array.isArray(rec.issues)) return rec;
+  let p = 0; const all = rec.photos || [];
+  return { ...rec, issues: rec.issues.map(({ photoN, ...x }) => {
+    if(Array.isArray(x.photos)) return x; // ข้อมูลเก่าที่ยังมีรูปฝังอยู่
+    const n = photoN || 0, ph = all.slice(p, p + n); p += n; return { ...x, photos: ph };
+  }) };
+}
 async function cloudPushRecord(record){
   pendingAdd(LS_PENDING_PUSH, record.id);
   if(!cloudReady || !fbDb || !fsApi) return; // ยังไม่ signed-in หรือไม่มี Firebase เลย (เน็ตช้า/หลุด/ถูกบล็อก) ข้ามไปก่อน ไม่บล็อกผู้ใช้
   try{
-    const { photos, ...fields } = record;
+    const { photos, ...rest } = record;
+    const fields = stripIssuePhotos(rest);
     const newPhotos = photos || [];
     fields.photoCount = newPhotos.length;
 
-    const batch = fsApi.writeBatch(fbDb);
-    newPhotos.forEach((dataUrl, i) => {
-      batch.set(fsApi.doc(fbDb, 'records', record.id, 'photos', String(i)), { dataUrl, order: i });
-    });
+    // เขียนรูปทีละชุด (ชุดละ 8 รูป) — คำขอเดียวของ Firestore รับได้ไม่เกิน ~10MB จึงแนบได้ไม่จำกัดจำนวน
+    const CHUNK = 8;
+    for(let s0 = 0; s0 < newPhotos.length; s0 += CHUNK){
+      const batch = fsApi.writeBatch(fbDb);
+      newPhotos.slice(s0, s0 + CHUNK).forEach((dataUrl, k) => {
+        const i = s0 + k; batch.set(fsApi.doc(fbDb, 'records', record.id, 'photos', String(i)), { dataUrl, order: i });
+      });
+      await batch.commit();
+    }
     const existingPhotosSnap = await fsApi.getDocs(fsApi.collection(fbDb, 'records', record.id, 'photos'));
-    existingPhotosSnap.forEach(d => { if(Number(d.id) >= newPhotos.length) batch.delete(d.ref); });
-    if(newPhotos.length || !existingPhotosSnap.empty) await batch.commit();
+    const stale = existingPhotosSnap.docs.filter(d => Number(d.id) >= newPhotos.length);
+    if(stale.length){ const batch = fsApi.writeBatch(fbDb); stale.forEach(d => batch.delete(d.ref)); await batch.commit(); }
 
     await fsApi.setDoc(fsApi.doc(fbDb, 'records', record.id), fields);
     pendingRemove(LS_PENDING_PUSH, record.id);
@@ -1835,10 +1856,10 @@ async function cloudDeleteRecord(id){
 // (มีฟิลด์ photos เป็น array ของ base64 string) ก่อนเอาไป idbPut ใส่เครื่องนี้ — ทำแบบนี้
 // เพื่อไม่ต้องแก้โค้ด render ใด ๆ เลยทั้งไฟล์ (renderHistoryTable, generateReportPdf ฯลฯ)
 async function cloudHydratePhotos(id, fields){
-  if(!fields.photoCount){ return { ...fields, id, photos: [] }; }
+  if(!fields.photoCount){ return restoreIssuePhotos({ ...fields, id, photos: [] }); }
   const snap = await fsApi.getDocs(fsApi.query(fsApi.collection(fbDb, 'records', id, 'photos'), fsApi.orderBy('order')));
   const photos = snap.docs.map(d => d.data().dataUrl);
-  return { ...fields, id, photos };
+  return restoreIssuePhotos({ ...fields, id, photos });
 }
 
 // เริ่มฟัง Firestore แบบ real-time — พอมีใครบันทึก/ลบผลตรวจจากเครื่องไหนก็ตาม (รวมเครื่องนี้
